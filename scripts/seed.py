@@ -84,5 +84,13 @@ async def main(reset: bool) -> None:
         print(f"Seeded {len(DRAMAS)} dramas, {len(CATS)} categories, check-in rewards {CHECKIN}.")
 
 
+async def run(reset: bool) -> None:
+    try:
+        await main(reset)
+    finally:
+        # Close pooled aiomysql connections while the event loop is still alive.
+        await engine.dispose()
+
+
 if __name__ == "__main__":
-    asyncio.run(main("--reset" in sys.argv))
+    asyncio.run(run("--reset" in sys.argv))

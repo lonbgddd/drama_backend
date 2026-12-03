@@ -4,7 +4,7 @@ from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer,
-    Numeric, String, Text, UniqueConstraint, func,
+    Numeric, String, Text, UniqueConstraint, func, text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -112,8 +112,8 @@ class Drama(Base):
     views_count: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     likes_count: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     rating: Mapped[float] = mapped_column(Numeric(3, 1), default=0, server_default="0")
-    is_hot: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    is_recommended: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    is_hot: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    is_recommended: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
     banner_rank: Mapped[int | None] = mapped_column(Integer)  # not null => shown in the slider
     created_at: Mapped[datetime] = ts()
     __table_args__ = (
@@ -155,7 +155,7 @@ class Episode(Base):
     video_url: Mapped[str] = mapped_column(String(1024))
     duration_seconds: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     thumbnail_url: Mapped[str | None] = mapped_column(String(512))
-    is_free: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    is_free: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
     unlock_points: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     views_count: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     __table_args__ = (UniqueConstraint("drama_id", "episode_number", name="uq_episode_drama_number"),)
