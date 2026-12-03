@@ -1,18 +1,40 @@
 services:
-  db:
-    image: postgres:16
-    environment: { POSTGRES_USER: drama, POSTGRES_PASSWORD: drama, POSTGRES_DB: drama }
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-      - ./sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro   # runs on first start
-    ports: ["5432:5432"]
-    healthcheck: { test: ["CMD-SHELL", "pg_isready -U drama"], interval: 3s, retries: 20 }
-  api:
+  drama-api:
     build: .
-    env_file: .env.example
+    container_name: drama-api
+    restart: always
+    env_file:
+      - .env
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - shared_proxy_net
+      - default
+
+  mysql:
+    image: mysql:8.4
+    container_name: drama-mysql
+    restart: always
     environment:
-      DATABASE_URL: postgresql+asyncpg://drama:drama@db:5432/drama
-      JWT_SECRET: ${JWT_SECRET:-change-me-to-a-long-random-string-0123456789}
-    depends_on: { db: { condition: service_healthy } }
-    ports: ["8000:8000"]
-volumes: { pgdata: {} }
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - default
+
+volumes:
+  mysql_data:
+
+networks:
+  shared_proxy_net:
+    external: true
