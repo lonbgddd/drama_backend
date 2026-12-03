@@ -1,0 +1,1610 @@
+openapi: 3.1.0
+info:
+  title: Short Drama API
+  description: 'API cho ứng dụng xem **phim drama ngắn**.
+
+
+    **Response chuẩn:** `{ "code": 200, "message": "success", "data": ..., "meta": {"page","limit","total"}
+    }`. HTTP status luôn trùng `code`.
+
+
+    **Xác thực:** gọi `POST /auth/device-login` với `device_id` → nhận `access_token` (1 giờ) và `refresh_token`
+    (30 ngày). Gửi `Authorization: Bearer <access_token>`; khi 401 thì gọi `/auth/refresh`.
+
+
+    **Điểm:** mọi biến động đi qua một transaction có khoá dòng user; điểm danh và giới hạn quảng cáo
+    tính theo UTC+7.
+
+    '
+  version: 1.0.0
+paths:
+  /health:
+    get:
+      tags:
+      - System
+      summary: Health check
+      operationId: health_health_get
+      responses:
+        '200':
+          description: OK
+  /api/v1/auth/device-login:
+    post:
+      tags:
+      - Auth
+      summary: Đăng nhập / đăng ký bằng device_id
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceLoginIn'
+        required: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/LoginResult'
+        '422':
+          description: Dữ liệu không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 422
+                message: Validation error
+                data: null
+      description: Chưa có `device_id` → tạo user mới (`User_xxxx`, 0 điểm). Đã có → cập nhật `last_login_at`.
+        Trả về cặp JWT.
+      security: []
+  /api/v1/auth/refresh:
+    post:
+      tags:
+      - Auth
+      summary: Đổi refresh token lấy access token mới
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshIn'
+        required: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/Tokens'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+        '422':
+          description: Dữ liệu không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 422
+                message: Validation error
+                data: null
+      description: Dùng khi access token hết hạn (401).
+      security: []
+  /api/v1/users/me:
+    get:
+      tags:
+      - User
+      summary: Hồ sơ cá nhân
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/User'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+      security:
+      - bearerAuth: []
+      description: Gồm số dư điểm và trạng thái VIP.
+    patch:
+      tags:
+      - User
+      summary: Cập nhật hồ sơ
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfilePatch'
+        required: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/User'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+        '422':
+          description: Dữ liệu không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 422
+                message: Validation error
+                data: null
+      security:
+      - bearerAuth: []
+      description: Chỉ gửi các trường cần đổi.
+  /api/v1/points/summary:
+    get:
+      tags:
+      - Points
+      summary: Tổng quan điểm
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/PointsSummary'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+      security:
+      - bearerAuth: []
+      description: Số dư, tổng đã kiếm, tổng đã tiêu.
+  /api/v1/points/transactions:
+    get:
+      tags:
+      - Points
+      summary: Lịch sử biến động điểm
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      - name: type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - DAILY_CHECKIN
+            - WATCH_AD
+            - UNLOCK_EPISODE
+            - ADMIN_ADJUST
+            type: string
+          - type: 'null'
+          title: Type
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/PointTransaction'
+                    meta:
+                      $ref: '#/components/schemas/Meta'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+        '422':
+          description: Dữ liệu không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 422
+                message: Validation error
+                data: null
+      description: Mới nhất trước; có thể lọc theo `type`.
+  /api/v1/checkin/status:
+    get:
+      tags:
+      - Check-in
+      summary: Trạng thái điểm danh 7 ngày
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/CheckinStatus'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+      security:
+      - bearerAuth: []
+      description: Ngày tính theo UTC+7. Bỏ lỡ 1 ngày → chuỗi về 0; sau ngày 7 quay lại ngày 1.
+  /api/v1/checkin:
+    post:
+      tags:
+      - Check-in
+      summary: Điểm danh hôm nay
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/CheckinResult'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+        '409':
+          description: Trùng lặp
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 409
+                message: Already checked in today
+                data: null
+      security:
+      - bearerAuth: []
+      description: Cộng điểm theo ngày trong chuỗi và ghi `point_transactions`. 409 nếu đã điểm danh.
+  /api/v1/ads/reward:
+    post:
+      tags:
+      - Check-in
+      summary: Nhận điểm sau khi xem quảng cáo
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdRewardIn'
+        required: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/AdRewardResult'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+        '409':
+          description: Trùng lặp
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 409
+                message: Already checked in today
+                data: null
+        '422':
+          description: Dữ liệu không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 422
+                message: Validation error
+                data: null
+        '429':
+          description: Vượt giới hạn
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 429
+                message: Daily ad reward limit reached
+                data: null
+      security:
+      - bearerAuth: []
+      description: 'Idempotent theo (`ad_network`,`transaction_id`): gửi lại trả `duplicate:true`, 0 điểm.
+        Tối đa 10 lượt/ngày (UTC+7), cách nhau ≥ 30 giây; vi phạm → 429 kèm `data.retry_after_seconds`.'
+  /api/v1/discover:
+    get:
+      tags:
+      - Discover
+      summary: Dữ liệu trang Khám phá
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/Discover'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+      security:
+      - bearerAuth: []
+      description: Banners, trending, mới cập nhật, thể loại kèm tối đa 8 phim. Cache server 60 giây.
+  /api/v1/dramas/search:
+    get:
+      tags:
+      - Discover
+      summary: Tìm kiếm & lọc phim
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: Q
+      - name: category_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Category Id
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - ONGOING
+            - COMPLETED
+            type: string
+          - type: 'null'
+          title: Status
+      - name: sort
+        in: query
+        required: false
+        schema:
+          enum:
+          - popular
+          - newest
+          type: string
+          default: popular
+          title: Sort
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/DramaCard'
+                    meta:
+                      $ref: '#/components/schemas/Meta'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+        '422':
+          description: Dữ liệu không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 422
+                message: Validation error
+                data: null
+      description: Tìm theo tên, lọc thể loại/trạng thái, sắp xếp `popular|newest`.
+  /api/v1/dramas/{drama_id}:
+    get:
+      tags:
+      - Drama
+      summary: Chi tiết phim
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: drama_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Drama Id
+        description: ID số nguyên
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/DramaDetail'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+        '404':
+          description: Không tìm thấy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 404
+                message: Not found
+                data: null
+      description: Thể loại, tag, đạo diễn/diễn viên, `is_favorited`, tập đang xem dở và phim liên quan.
+  /api/v1/dramas/{drama_id}/episodes:
+    get:
+      tags:
+      - Drama
+      summary: Danh sách tập kèm trạng thái mở khoá
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: drama_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Drama Id
+        description: ID số nguyên
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Episode'
+                    meta:
+                      $ref: '#/components/schemas/Meta'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+        '404':
+          description: Không tìm thấy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 404
+                message: Not found
+                data: null
+      description: '`video_url` chỉ có với tập miễn phí / đã mở khoá / user VIP.'
+  /api/v1/episodes/{episode_id}/unlock:
+    post:
+      tags:
+      - Drama
+      summary: Mở khoá tập bằng điểm
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: episode_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Episode Id
+        description: ID số nguyên
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/UnlockResult'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+        '402':
+          description: Không đủ điểm
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 402
+                message: Not enough points
+                data: null
+        '404':
+          description: Không tìm thấy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 404
+                message: Not found
+                data: null
+      description: Trừ `unlock_points` trong một transaction (khoá dòng user). Mở lại tập đã mở / tập
+        miễn phí không trừ. 402 nếu thiếu điểm (`data:{needed,balance}`).
+  /api/v1/dramas/{drama_id}/favorite:
+    post:
+      tags:
+      - Drama
+      summary: Yêu thích / bỏ yêu thích
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: drama_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Drama Id
+        description: ID số nguyên
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/FavoriteIn'
+              - type: 'null'
+              title: Body
+        required: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/FavoriteResult'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+        '404':
+          description: Không tìm thấy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 404
+                message: Not found
+                data: null
+      description: 'Body rỗng = đảo trạng thái. `{"favorite": true|false}` để đặt cụ thể (idempotent).'
+  /api/v1/users/me/favorites:
+    get:
+      tags:
+      - User
+      summary: Tủ phim yêu thích
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/DramaCard'
+                    meta:
+                      $ref: '#/components/schemas/Meta'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+      description: Mới thêm trước.
+  /api/v1/history/progress:
+    post:
+      tags:
+      - History
+      summary: Lưu tiến độ xem
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProgressIn'
+        required: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/ProgressResult'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+        '403':
+          description: Không được phép (tập bị khoá)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 403
+                message: Episode is locked
+                data: null
+        '404':
+          description: Không tìm thấy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 404
+                message: Not found
+                data: null
+        '422':
+          description: Dữ liệu không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 422
+                message: Validation error
+                data: null
+      security:
+      - bearerAuth: []
+      description: Upsert theo (user, drama). Tăng `views_count` khi xem ≥ 3 giây và chuyển sang tập mới.
+        403 nếu tập còn khoá.
+  /api/v1/history:
+    get:
+      tags:
+      - History
+      summary: Lịch sử đã xem
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/HistoryItem'
+                    meta:
+                      $ref: '#/components/schemas/Meta'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+      description: Sắp xếp theo `watched_at` giảm dần.
+    delete:
+      tags:
+      - History
+      summary: Xoá toàn bộ lịch sử
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/Deleted'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+      description: ''
+  /api/v1/history/{drama_id}:
+    delete:
+      tags:
+      - History
+      summary: Xoá lịch sử một bộ phim
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: drama_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Drama Id
+        description: ID số nguyên
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/Deleted'
+        '401':
+          description: Thiếu / sai / hết hạn token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 401
+                message: Missing bearer token
+                data: null
+      description: ''
+components:
+  schemas:
+    Meta:
+      type: object
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+        total:
+          type: integer
+          example: 100
+    Envelope:
+      type: object
+      required:
+      - code
+      - message
+      properties:
+        code:
+          type: integer
+          example: 200
+        message:
+          type: string
+          example: success
+        data: {}
+        meta:
+          $ref: '#/components/schemas/Meta'
+    ErrorEnvelope:
+      type: object
+      required:
+      - code
+      - message
+      properties:
+        code:
+          type: integer
+          example: 400
+        message:
+          type: string
+          example: Error message
+        data:
+          description: Optional details
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 64
+        device_id:
+          type: string
+        nickname:
+          type: string
+          example: User_c016
+        avatar_url:
+          type:
+          - string
+          - 'null'
+        gender:
+          type:
+          - string
+          - 'null'
+          enum:
+          - male
+          - female
+          - other
+          - null
+        bio:
+          type:
+          - string
+          - 'null'
+        points_balance:
+          type: integer
+          example: 120
+        vip_status: &id001
+          type: boolean
+        vip_until:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        created_at: &id002
+          type: string
+          format: date-time
+    LoginResult:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        is_new_user: *id001
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        token_type:
+          type: string
+          example: Bearer
+        expires_in:
+          type: integer
+          example: 3600
+          description: Access token lifetime (s)
+    Tokens:
+      type: object
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        token_type:
+          type: string
+          example: Bearer
+        expires_in:
+          type: integer
+          example: 3600
+    PointsSummary:
+      type: object
+      properties:
+        points_balance:
+          type: integer
+          example: 120
+        total_earned:
+          type: integer
+          example: 300
+        total_spent:
+          type: integer
+          example: 180
+    PointTransaction:
+      type: object
+      properties:
+        id:
+          type: integer
+        amount:
+          type: integer
+          example: -20
+          description: + earned / - spent
+        type:
+          type: string
+          enum:
+          - DAILY_CHECKIN
+          - WATCH_AD
+          - UNLOCK_EPISODE
+          - ADMIN_ADJUST
+        reference_id:
+          type:
+          - string
+          - 'null'
+        description:
+          type:
+          - string
+          - 'null'
+        balance_after:
+          type: integer
+        created_at: *id002
+    CheckinDay:
+      type: object
+      properties:
+        day:
+          type: integer
+          minimum: 1
+          maximum: 7
+        points:
+          type: integer
+        status:
+          type: string
+          enum:
+          - CLAIMED
+          - AVAILABLE
+          - UPCOMING
+    CheckinStatus:
+      type: object
+      properties:
+        checked_in_today: *id001
+        current_streak:
+          type: integer
+          description: 0 when the streak was broken
+        next_day:
+          type:
+          - integer
+          - 'null'
+          description: Day claimable now; null if already checked in
+        today_reward:
+          type:
+          - integer
+          - 'null'
+        rewards:
+          type: array
+          items:
+            $ref: '#/components/schemas/CheckinDay'
+        server_date:
+          type: string
+          format: date
+          description: Local date (UTC+7)
+        timezone:
+          type: string
+          example: UTC+7
+    CheckinResult:
+      type: object
+      properties:
+        day:
+          type: integer
+        points_earned:
+          type: integer
+        current_streak:
+          type: integer
+        points_balance:
+          type: integer
+        transaction_id:
+          type: integer
+    AdRewardResult:
+      type: object
+      properties:
+        points_earned:
+          type: integer
+          description: 0 when `duplicate` is true
+        duplicate: *id001
+        points_balance:
+          type: integer
+        ads_today:
+          type:
+          - integer
+          - 'null'
+        ads_remaining_today:
+          type:
+          - integer
+          - 'null'
+    DramaCard:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        slug:
+          type: string
+        cover_vertical_url:
+          type:
+          - string
+          - 'null'
+          description: 9:16 poster
+        cover_horizontal_url:
+          type:
+          - string
+          - 'null'
+        release_year:
+          type:
+          - integer
+          - 'null'
+        status:
+          type: string
+          enum:
+          - ONGOING
+          - COMPLETED
+        total_episodes:
+          type: integer
+        views_count:
+          type: integer
+        likes_count:
+          type: integer
+        rating:
+          type: number
+        is_hot: *id001
+        is_recommended: *id001
+    NamedRef:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        slug:
+          type: string
+    ContinueWatching:
+      type:
+      - object
+      - 'null'
+      properties:
+        episode_id:
+          type: integer
+        episode_number:
+          type: integer
+        episode_title:
+          type:
+          - string
+          - 'null'
+        watched_seconds:
+          type: integer
+        total_seconds:
+          type: integer
+        updated_at: *id002
+    DramaDetail:
+      allOf:
+      - $ref: '#/components/schemas/DramaCard'
+      - type: object
+        properties:
+          description:
+            type:
+            - string
+            - 'null'
+          categories:
+            type: array
+            items:
+              $ref: '#/components/schemas/NamedRef'
+          tags:
+            type: array
+            items:
+              $ref: '#/components/schemas/NamedRef'
+          directors:
+            type: array
+            items:
+              type: string
+          actors:
+            type: array
+            items:
+              type: string
+          is_favorited: *id001
+          continue_watching:
+            $ref: '#/components/schemas/ContinueWatching'
+          related_dramas:
+            type: array
+            items:
+              $ref: '#/components/schemas/DramaCard'
+    DiscoverCategory:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        slug:
+          type: string
+        dramas:
+          type: array
+          items:
+            $ref: '#/components/schemas/DramaCard'
+          description: Up to 8 dramas
+    Discover:
+      type: object
+      properties:
+        banners:
+          type: array
+          items:
+            $ref: '#/components/schemas/DramaCard'
+        trending:
+          type: array
+          items:
+            $ref: '#/components/schemas/DramaCard'
+        new_releases:
+          type: array
+          items:
+            $ref: '#/components/schemas/DramaCard'
+        categories:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiscoverCategory'
+    Episode:
+      type: object
+      properties:
+        id:
+          type: integer
+        drama_id:
+          type: integer
+        episode_number:
+          type: integer
+        title:
+          type:
+          - string
+          - 'null'
+        duration_seconds:
+          type: integer
+        thumbnail_url:
+          type:
+          - string
+          - 'null'
+        is_free: *id001
+        unlock_points:
+          type: integer
+        views_count:
+          type: integer
+        is_unlocked: *id001
+        video_url:
+          type:
+          - string
+          - 'null'
+          description: HLS/MP4 URL. null while the episode is locked
+    UnlockResult:
+      type: object
+      properties:
+        episode_id:
+          type: integer
+        video_url:
+          type: string
+        points_spent:
+          type: integer
+        already_unlocked: *id001
+        points_balance:
+          type: integer
+    FavoriteResult:
+      type: object
+      properties:
+        is_favorited: *id001
+        likes_count:
+          type: integer
+    ProgressResult:
+      type: object
+      properties:
+        drama_id:
+          type: integer
+        episode_id:
+          type: integer
+        watched_seconds:
+          type: integer
+        total_seconds:
+          type: integer
+        view_counted: *id001
+    HistoryItem:
+      type: object
+      properties:
+        drama:
+          type: object
+          properties:
+            id:
+              type: integer
+            title:
+              type: string
+            cover_vertical_url:
+              type:
+              - string
+              - 'null'
+            total_episodes:
+              type: integer
+        last_episode:
+          type: object
+          properties:
+            id:
+              type: integer
+            episode_number:
+              type: integer
+            title:
+              type:
+              - string
+              - 'null'
+        watched_seconds:
+          type: integer
+        total_seconds:
+          type: integer
+        progress_percent:
+          type: number
+          example: 25.0
+        watched_at: *id002
+    Deleted:
+      type: object
+      properties:
+        deleted:
+          type: integer
+    AdRewardIn:
+      properties:
+        ad_network:
+          type: string
+          maxLength: 32
+          minLength: 1
+          title: Ad Network
+        ad_unit_id:
+          type: string
+          maxLength: 128
+          minLength: 1
+          title: Ad Unit Id
+        transaction_id:
+          type: string
+          maxLength: 128
+          minLength: 4
+          title: Transaction Id
+      type: object
+      required:
+      - ad_network
+      - ad_unit_id
+      - transaction_id
+      title: AdRewardIn
+    DeviceLoginIn:
+      properties:
+        device_id:
+          type: string
+          maxLength: 128
+          minLength: 8
+          title: Device Id
+        platform:
+          type: string
+          enum:
+          - android
+          - ios
+          title: Platform
+        device_model:
+          anyOf:
+          - type: string
+            maxLength: 128
+          - type: 'null'
+          title: Device Model
+        app_version:
+          anyOf:
+          - type: string
+            maxLength: 32
+          - type: 'null'
+          title: App Version
+      type: object
+      required:
+      - device_id
+      - platform
+      title: DeviceLoginIn
+    FavoriteIn:
+      properties:
+        favorite:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Favorite
+      type: object
+      title: FavoriteIn
+    ProfilePatch:
+      properties:
+        nickname:
+          anyOf:
+          - type: string
+            maxLength: 32
+            minLength: 1
+          - type: 'null'
+          title: Nickname
+        avatar_url:
+          anyOf:
+          - type: string
+            maxLength: 512
+          - type: 'null'
+          title: Avatar Url
+        gender:
+          anyOf:
+          - type: string
+            enum:
+            - male
+            - female
+            - other
+          - type: 'null'
+          title: Gender
+        bio:
+          anyOf:
+          - type: string
+            maxLength: 200
+          - type: 'null'
+          title: Bio
+      type: object
+      title: ProfilePatch
+    ProgressIn:
+      properties:
+        drama_id:
+          type: integer
+          title: Drama Id
+        episode_id:
+          type: integer
+          title: Episode Id
+        watched_seconds:
+          type: integer
+          maximum: 86400.0
+          minimum: 0.0
+          title: Watched Seconds
+        total_seconds:
+          type: integer
+          maximum: 86400.0
+          minimum: 0.0
+          title: Total Seconds
+      type: object
+      required:
+      - drama_id
+      - episode_id
+      - watched_seconds
+      - total_seconds
+      title: ProgressIn
+    RefreshIn:
+      properties:
+        refresh_token:
+          type: string
+          title: Refresh Token
+      type: object
+      required:
+      - refresh_token
+      title: RefreshIn
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+servers:
+- url: http://localhost:8000
+  description: Local
+tags:
+- name: Auth
+- name: User
+- name: Points
+- name: Check-in
+- name: Discover
+- name: Drama
+- name: History
+- name: System
